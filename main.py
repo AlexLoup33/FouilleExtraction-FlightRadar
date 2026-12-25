@@ -38,6 +38,7 @@ if __name__ == "__main__":
     t = sub.add_parser("tracks"); t.add_argument("--workers", type=int, default=cpu)
     t.add_argument("--stride", type=int, default=1, help="garde 1 snapshot sur N"); t.add_argument("--only", default=""); t.add_argument("--root", default=None)
     v = sub.add_parser("serve"); v.add_argument("--port", type=int, default=8000)
+    v.add_argument("--host", default="127.0.0.1", help="0.0.0.0 pour ouvrir le site au réseau local")
     a = ap.parse_args()
     only = set(filter(None, getattr(a, "only", "").split(","))) or None
 
@@ -51,6 +52,6 @@ if __name__ == "__main__":
         from modules import extract_tracks; extract_tracks.run(root=a.root or extract_tracks.DATA, workers=a.workers, stride=a.stride, only=only)
     elif a.cmd == "serve":
         from modules.common import SITE
-        srv = ThreadingHTTPServer(("", a.port), partial(SimpleHTTPRequestHandler, directory=str(SITE)))
+        srv = ThreadingHTTPServer((a.host, a.port), partial(SimpleHTTPRequestHandler, directory=str(SITE)))
         print(f"http://localhost:{a.port}  (Ctrl+C pour arrêter)"); webbrowser.open(f"http://localhost:{a.port}")
         srv.serve_forever()

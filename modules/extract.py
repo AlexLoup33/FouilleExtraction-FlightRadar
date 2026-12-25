@@ -7,6 +7,17 @@ from pathlib import Path
 from .common import CELL, DATA, SITE, in_air, load, progress, snapshot_files
 
 
+def _existing(out):
+    """Mois déjà présents dans data.js : --only complète le fichier au lieu de l'écraser."""
+    out = Path(out)
+    if not out.exists():
+        return {}
+    d = json.loads(out.read_text().removeprefix("const DATA=").rstrip().removesuffix(";"))
+    if d["cell"] != CELL:
+        raise SystemExit(f"{out} utilise des cellules de {d['cell']}° (CELL={CELL}) : relance `grid` sans --only")
+    return d["months"]
+
+
 def _worker(args):
     key, path = args
     try:
@@ -19,6 +30,7 @@ def _worker(args):
 
 
 def run(root=DATA, out=SITE / "data.js", workers=None, day=1, only=None):
+    months = _existing(out) if only else {}
     files = snapshot_files(Path(root), day, only)
     jobs = [(k, str(f)) for k, fs in files.items() for f in fs]
     agg = defaultdict(lambda: {"n": [], "cells": Counter()})
@@ -27,10 +39,10 @@ def run(root=DATA, out=SITE / "data.js", workers=None, day=1, only=None):
             if n is not None:
                 agg[key]["n"].append(n)
                 agg[key]["cells"].update(cells)
-    months = {}
     for key in sorted(agg):
         k = len(agg[key]["n"])
         months[key] = {"n": round(sum(agg[key]["n"]) / k), "snaps": k,
                        "cells": [[i, j, round(c / k, 2)] for (i, j), c in agg[key]["cells"].items()]}
+    months = dict(sorted(months.items()))
     Path(out).write_text("const DATA=" + json.dumps({"cell": CELL, "months": months}, separators=(",", ":")) + ";")
     print(len(months), "mois ->", out)
