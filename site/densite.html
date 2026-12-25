@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Ciel ouvert – densité mensuelle</title>
+<meta name="claude:search" content="Carte interactive du trafic aérien mondial construite à partir des snapshots ADS-B Exchange. On choisit un mois avec le curseur et on voit la densité d’avions en vol sur une carte du monde, avec une courbe du nombre d’avions détectés. Prototype basé sur 2017, style carte de navigation nocturne.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--sea:#0b1726;--land:#17283d;--ink:#e6eef7;--mute:#8aa0b8;--line:#25405c;--hot:#ffd166;--cool:#2ec4b6}
+@media (prefers-color-scheme:light){:root:not([data-theme="dark"]){color-scheme:light;--sea:#dbe8f2;--land:#f4f7fa;--ink:#10263d;--mute:#51697f;--line:#a9bdd0;--hot:#c2410c;--cool:#0e7490}}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--sea);color:var(--ink);font-family:"Bricolage Grotesque",system-ui,sans-serif;line-height:1.5}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:clamp(1.8rem,5vw,3rem);line-height:1.05;margin:.2em 0 .3em;font-weight:700;letter-spacing:-.02em}
+p.lead{max-width:62ch;color:var(--mute);margin:0 0 18px}
+.map{position:relative;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--sea)}
+canvas{display:block;width:100%;height:auto}
+.badge{position:absolute;left:14px;top:10px;font-size:clamp(2rem,7vw,4.2rem);font-weight:700;letter-spacing:-.03em;text-shadow:0 2px 12px var(--sea)}
+.badge small{display:block;font-size:.9rem;font-weight:400;color:var(--mute);letter-spacing:0}
+.ctl{display:flex;gap:14px;align-items:center;margin:14px 0}
+button{font:inherit;background:var(--hot);color:#111;border:0;border-radius:4px;padding:8px 16px;cursor:pointer;font-weight:700}
+button:focus-visible,input:focus-visible{outline:3px solid var(--cool);outline-offset:2px}
+input[type=range]{flex:1;accent-color:var(--hot)}
+.row{display:grid;grid-template-columns:1fr;gap:18px}
+@media(min-width:800px){.row{grid-template-columns:2fr 1fr}}
+.note{color:var(--mute);font-size:.92rem;border-left:3px solid var(--line);padding-left:12px}
+.note b{color:var(--ink)}
+svg text{fill:var(--mute);font:12px "Bricolage Grotesque",sans-serif}
+</style>
+</head>
+<body>
+<main>
+<h1>Ciel ouvert</h1>
+<p><a href="index.html" style="color:var(--hot)">← Radar</a></p>
+<p class="lead">Chaque carré est une zone de 2° × 2°. Plus il est clair, plus il y a d’avions en vol au même instant. Les données viennent des snapshots ADS-B Exchange (premier jour de chaque mois).</p>
+<div class="map"><canvas id="c" width="1100" height="520" role="img" aria-label="Carte de densité du trafic aérien"></canvas>
+<div class="badge" id="badge"></div></div>
+<div class="ctl"><button id="play" aria-label="Lecture">▶ Lecture</button>
+<input id="t" type="range" min="0" value="0" aria-label="Mois"></div>
+<div class="row"><svg id="s" viewBox="0 0 700 200" role="img" aria-label="Avions en vol par mois"></svg>
+<p class="note"><b>Prototype 2017.</b> Chaque mois est résumé par les 60 premières minutes du 1er jour. La courbe compte les avions captés, qui dépendent aussi du nombre de récepteurs bénévoles : compare toujours une région à elle-même avant d’interpréter.</p></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script src="land.js"></script><script src="data.js"></script>
+<script>
+const keys=Object.keys(DATA.months).sort(),C=DATA.cell,cv=document.getElementById("c"),g=cv.getContext("2d");
+const proj=d3.geoEquirectangular().fitSize([cv.width,cv.height],{type:"Sphere"}),path=d3.geoPath(proj,g);
+const land=topojson.feature(LAND,LAND.objects.land);
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const MAX=d3.max(keys,k=>d3.max(DATA.months[k].cells,c=>c[2]));
+const col=d3.scaleSequentialSqrt([0,MAX*.6],d3.interpolateRgbBasis(["#16324f","#2ec4b6","#ffd166","#ffffff"]));
+const mois=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+const label=k=>{const[y,m]=k.split("-");return mois[m-1]+" "+y};
+function draw(i){const k=keys[i],M=DATA.months[k];
+ g.fillStyle=css("--sea");g.fillRect(0,0,cv.width,cv.height);
+ g.beginPath();path(land);g.fillStyle=css("--land");g.fill();g.strokeStyle=css("--line");g.lineWidth=.6;g.stroke();
+ const a=proj([-180,90]),b=proj([-180+C,90-C]),w=b[0]-a[0]+.5,h=b[1]-a[1]+.5;
+ for(const[la,lo,n]of M.cells){const p=proj([-180+lo*C,-90+(la+1)*C]);g.fillStyle=col(n);g.globalAlpha=.85;g.fillRect(p[0],p[1],w,h)}
+ g.globalAlpha=1;
+ document.getElementById("badge").innerHTML=label(k)+"<small>"+M.n.toLocaleString("fr-FR")+" avions en vol en moyenne</small>";
+ chart(i)}
+function chart(i){const s=d3.select("#s");s.selectAll("*").remove();
+ const x=d3.scalePoint(keys,[40,680]),y=d3.scaleLinear([0,d3.max(keys,k=>DATA.months[k].n)],[170,15]);
+ s.append("g").attr("transform","translate(40,0)").call(d3.axisLeft(y).ticks(4)).attr("transform","translate(40,0)").select(".domain").remove();
+ s.append("path").datum(keys).attr("d",d3.line().x(k=>x(k)).y(k=>y(DATA.months[k].n))).attr("fill","none").attr("stroke",css("--cool")).attr("stroke-width",2);
+ s.append("circle").attr("cx",x(keys[i])).attr("cy",y(DATA.months[keys[i]].n)).attr("r",5).attr("fill",css("--hot"));
+ s.selectAll(".l").data(keys.filter((_,j)=>j%3==0)).join("text").attr("x",k=>x(k)).attr("y",192).attr("text-anchor","middle").text(label)}
+const t=document.getElementById("t");t.max=keys.length-1;t.oninput=()=>draw(+t.value);
+let timer=null;document.getElementById("play").onclick=function(){
+ if(timer){clearInterval(timer);timer=null;this.textContent="▶ Lecture";return}
+ this.textContent="❚❚ Pause";timer=setInterval(()=>{t.value=(+t.value+1)%keys.length;draw(+t.value)},900)};
+draw(0);
+</script>
+</body></html>

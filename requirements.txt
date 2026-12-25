@@ -1,0 +1,2 @@
+requests>=2.31
+orjson>=3.9      # optionnel mais ~3x plus rapide pour parser les JSON

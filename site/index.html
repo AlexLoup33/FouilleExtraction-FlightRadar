@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Ciel ouvert – radar</title>
+<meta name="claude:search" content="Radar aérien interactif façon FlightRadar : carte du monde que l’on zoome et déplace librement, avec des avions animés à partir de snapshots ADS-B Exchange de 2017. On clique un avion pour voir son indicatif, son type, son altitude et sa trajectoire, on cherche un vol, on change de mois et de vitesse. Style carte de navigation nocturne.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--sea:#0b1726;--land:#17283d;--ink:#e6eef7;--mute:#8aa0b8;--line:#2c4a69;--hot:#ffd166;--cool:#2ec4b6;--panel:rgba(11,23,38,.9)}
+*,*::before,*::after{box-sizing:inherit}
+html,body{height:100%;margin:0}
+body{background:var(--sea);color:var(--ink);font-family:"Bricolage Grotesque",system-ui,sans-serif;overflow:hidden;position:relative}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+.box{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px;backdrop-filter:blur(6px)}
+#side{left:10px;top:10px;bottom:calc(84px + env(safe-area-inset-bottom,0px));width:250px;overflow:auto;z-index:2}
+#side.closed{display:none}
+#op{left:10px;top:10px;display:none;z-index:2}#op.show{display:block}
+.hd{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:1.25rem;margin:0;letter-spacing:-.01em}
+.sec{font-size:.72rem;text-transform:uppercase;letter-spacing:.08em;color:var(--mute);margin:16px 0 6px}
+#side select,#side input[type=search]{width:100%}#side label{font-size:.9rem}
+.chips{display:flex;flex-wrap:wrap;gap:4px}#mos{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:6px}
+.chips button,#mos button{padding:4px 6px;font-size:.8rem}
+[aria-pressed=true]{background:var(--hot)!important;color:#111!important;border-color:var(--hot)!important}
+button:disabled{opacity:.3;cursor:default}
+#side input[type=range]{width:100%;accent-color:var(--hot);margin:2px 0}
+#wl{font-variant-numeric:tabular-nums;font-size:.9rem}
+.lk{color:var(--hot);font-size:.85rem;display:block;margin-top:16px}
+button,select,input[type=search]{font:inherit;font-size:.9rem;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--hot)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--cool);outline-offset:2px}
+#bar{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#bar input[type=range]{flex:1;min-width:140px;accent-color:var(--hot)}
+#clock{font-variant-numeric:tabular-nums;min-width:11ch}
+#info{right:10px;top:10px;width:230px;display:none}
+#info h2{margin:0 0 6px;font-size:1.3rem;color:var(--hot)}
+#info dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px;font-size:.9rem}
+#info dt{color:var(--mute)}#info dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+#count{right:10px;bottom:calc(84px + env(safe-area-inset-bottom,0px));font-size:.85rem;color:var(--mute);padding:6px 10px}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Carte du trafic aérien : glisser pour déplacer, molette pour zoomer"></canvas>
+<button id="op" class="box" aria-label="Ouvrir le menu">☰</button>
+<aside id="side" class="box" aria-label="Paramètres d’observation">
+<div class="hd"><h1>Ciel ouvert</h1><button id="cl" aria-label="Fermer le menu">×</button></div>
+<div class="sec">Vol</div><input id="q" type="search" placeholder="Indicatif, immat., hex…" aria-label="Chercher un vol">
+<div class="sec">Période</div><div id="yrs" class="chips"></div><div id="mos"></div>
+<div class="sec">Fenêtre horaire</div><div id="wl"></div>
+<input id="w0" type="range" min="0" max="1000" value="0" aria-label="Début de fenêtre">
+<input id="w1" type="range" min="0" max="1000" value="1000" aria-label="Fin de fenêtre">
+<div class="sec">Altitude</div><select id="alt" aria-label="Tranche d’altitude"></select>
+<div class="sec">Région</div><select id="reg" aria-label="Aller à une région"></select>
+<div class="sec">Fond de carte</div>
+<select id="bm" aria-label="Fond de carte"><option value="off">Hors-ligne (pays)</option><option value="carto">CARTO sombre (clé gratuite)</option><option value="osm">OpenStreetMap (clair, sans clé)</option></select>
+<div id="kr" style="display:none"><input id="key" type="search" placeholder="Clé CARTO" aria-label="Clé CARTO"><a class="lk" style="margin-top:6px" target="_blank" rel="noopener" href="https://carto.com/basemaps/apikey/">Obtenir une clé gratuite →</a></div>
+<a class="lk" href="densite.html">Densité mensuelle →</a>
+</aside>
+<div id="info" class="box" aria-live="polite"><h2 id="i0"></h2><dl id="i1"></dl></div>
+<div id="count" class="box"></div>
+<div id="bar" class="box">
+<button id="pp" aria-label="Lecture ou pause">❚❚</button>
+<span id="clock">--:--</span>
+<input id="sl" type="range" min="0" max="1000" value="0" aria-label="Heure">
+<select id="sp" aria-label="Vitesse"><option value="1">×1</option><option value="10">×10</option><option value="60" selected>×60</option><option value="300">×300</option></select>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
+<script src="countries.js"></script>
+<script>
+const BM={carto:"https://basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}.png?key=",osm:"https://tile.openstreetmap.org/{z}/{x}/{y}.png"};
+const ATTR={carto:"© OpenStreetMap contributors, © CARTO",osm:"© OpenStreetMap contributors"};
+let bm="off",ckey="";
+const bmUrl=()=>bm==="carto"?(ckey?BM.carto+encodeURIComponent(ckey):null):bm==="osm"?BM.osm:null;
+const INLINE=null;
+const $=i=>document.getElementById(i),cv=$("c"),g=cv.getContext("2d"),css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const world=topojson.feature(WORLD,WORLD.objects.countries),borders=topojson.mesh(WORLD,WORLD.objects.countries,(a,b)=>a!==b);
+let W,H,dpr,tf=d3.zoomIdentity,D=null,T=0,T0=0,T1=1,A=0,B=1,alo=0,ahi=1e6,play=true,sel=null,xs,ys,vis,MONTHS=[],YEAR=null,CUR=null;
+const mercY=la=>(1-Math.log(Math.tan(Math.PI/4+la*Math.PI/360))/Math.PI)/2;
+const zoom=d3.zoom().scaleExtent([1,6000]).on("zoom",e=>tf=e.transform);
+function resize(){W=cv.clientWidth;H=cv.clientHeight;dpr=devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr}
+function view(lon,lat,k,ms=1200){const x=(lon+180)/360,y=mercY(lat);
+ d3.select(cv).transition().duration(ms).call(zoom.transform,d3.zoomIdentity.translate(W/2-k*W*x,H/2-k*W*y).scale(k))}
+const REG={"Monde":[0,25,1],"Europe":[10,50,4.5],"Amérique du Nord":[-98,40,3.5],"Asie de l’Est":[115,33,4],"Moyen-Orient":[45,30,7],"Ukraine":[31,49,10]};
+$("reg").innerHTML=Object.keys(REG).map(r=>`<option>${r}</option>`).join("");
+$("reg").onchange=e=>view(...REG[e.target.value]);
+d3.select(cv).call(zoom).on("dblclick.zoom",null);
+/* fond de carte en tuiles (en ligne) */
+const tc=new Map();
+function tile(z,x,y){const u=bmUrl();if(!u)return null;const k=bm+z+"/"+x+"/"+y;let i=tc.get(k);
+ if(!i){if(tc.size>700)tc.clear();i=new Image();i.onload=()=>i.ok=1;i.src=u.replace("{z}",z).replace("{x}",x).replace("{y}",y);tc.set(k,i)}return i.ok?i:null}
+function drawMap(){g.fillStyle=css("--sea");g.fillRect(0,0,W,H);
+ if(bmUrl()){const z=Math.min(18,Math.max(0,Math.floor(Math.log2(W*tf.k/256)))),n=2**z,s=W*tf.k/n;
+  for(let x=Math.max(0,Math.floor(-tf.x/s));x<=Math.min(n-1,Math.floor((W-tf.x)/s));x++)
+  for(let y=Math.max(0,Math.floor(-tf.y/s));y<=Math.min(n-1,Math.floor((H-tf.y)/s));y++){const im=tile(z,x,y);if(im)g.drawImage(im,tf.x+x*s,tf.y+y*s,s+.6,s+.6)}return}
+ const pr=d3.geoMercator().scale(W*tf.k/(2*Math.PI)).translate([tf.x+W*tf.k/2,tf.y+W*tf.k/2]).clipExtent([[0,0],[W,H]]),p=d3.geoPath(pr,g);
+ g.beginPath();p(world);g.fillStyle=css("--land");g.fill();g.beginPath();p(borders);g.strokeStyle=css("--line");g.lineWidth=.7;g.stroke()}
+/* avions */
+const PLANE=new Path2D("M0-6L1.2-1 6 1.5V2.8L1 1.6.8 5 2.6 6v1L0 6.4-2.6 7V6L-.8 5-1 1.6-6 2.8V1.5L-1.2-1Z");
+const ramp=d3.scaleSequential([0,40000],d3.interpolateRgbBasis(["#ffd166","#2ec4b6","#4cc9f0","#c77dff"]));
+const COL=Array.from({length:21},(_,i)=>ramp(i*2000));
+function at(a,gi){const l=gi-a.s;if(l<0||l>a.n-1)return null;const j=Math.min(Math.floor(l),a.n-2),f=l-j,p=a.p,o=j*5;
+ let lo0=p[o+1],lo1=p[o+6];if(lo1-lo0>180)lo1-=360;else if(lo0-lo1>180)lo1+=360;
+ return[p[o]+(p[o+5]-p[o])*f,lo0+(lo1-lo0)*f,p[o+2]+(p[o+7]-p[o+2])*f,p[o+3],p[o+4]+(p[o+9]-p[o+4])*f]}
+function frame(){drawMap();if(!D)return;
+ const ts=D.ts,j=Math.min(Math.max(d3.bisectRight(ts,T)-1,0),ts.length-2),gi=j+(T-ts[j])/(ts[j+1]-ts[j]),s=W*tf.k,sc=tf.k<6?0:Math.min(1.8,.35+Math.log2(tf.k)*.09);
+ let nv=0;vis.fill(0);
+ for(let i=0;i<D.ac.length;i++){const a=D.ac[i],q=at(a,gi);if(!q||q[2]<alo||q[2]>=ahi)continue;
+  const x=tf.x+s*((q[1]+180)/360),y=tf.y+s*mercY(q[0]);if(x<-20||y<-20||x>W+20||y>H+20)continue;
+  xs[i]=x;ys[i]=y;vis[i]=1;nv++;if(a===sel)continue;
+  g.fillStyle=COL[Math.min(20,Math.max(0,q[2]/2000|0))];
+  if(sc){const c=Math.cos(q[3]*Math.PI/180)*sc*dpr,n=Math.sin(q[3]*Math.PI/180)*sc*dpr;g.setTransform(c,n,-n,c,x*dpr,y*dpr);g.fill(PLANE)}
+  else{g.setTransform(dpr,0,0,dpr,0,0);g.fillRect(x-1,y-1,2.2,2.2)}}
+ g.setTransform(dpr,0,0,dpr,0,0);
+ if(sel){const q=at(sel,gi);g.beginPath();for(let o=0;o<sel.n;o++){const p=sel.p,lo=p[o*5+1];const x=tf.x+s*((lo+180)/360),y=tf.y+s*mercY(p[o*5]);o?g.lineTo(x,y):g.moveTo(x,y)}
+  g.strokeStyle=css("--hot");g.globalAlpha=.7;g.lineWidth=1.5;g.stroke();g.globalAlpha=1;
+  if(q){const x=tf.x+s*((q[1]+180)/360),y=tf.y+s*mercY(q[0]),c=Math.cos(q[3]*Math.PI/180)*1.6*dpr,n=Math.sin(q[3]*Math.PI/180)*1.6*dpr;
+   g.fillStyle=css("--hot");g.setTransform(c,n,-n,c,x*dpr,y*dpr);g.fill(PLANE);g.setTransform(dpr,0,0,dpr,0,0);
+   $("i1").innerHTML=`<dt>Altitude</dt><dd>${Math.round(q[2]).toLocaleString("fr-FR")} ft</dd><dt>Vitesse</dt><dd>${Math.round(q[4])} kt</dd><dt>Cap</dt><dd>${Math.round(q[3])}°</dd><dt>Type</dt><dd>${sel.t||"—"}</dd><dt>Immat.</dt><dd>${sel.r||"—"}</dd><dt>Hex</dt><dd>${sel.h}</dd>`}}
+ $("count").textContent=nv.toLocaleString("fr-FR")+" avions à l’écran · zoom ×"+tf.k.toFixed(1)+(bmUrl()?" · "+ATTR[bm]:"")}
+let last=performance.now();
+function loop(now){const dt=(now-last)/1e3;last=now;
+ if(D&&play){T+=dt*+$("sp").value;if(T>B)T=A}
+ if(D){$("clock").textContent=new Date(T*1e3).toISOString().slice(0,16).replace("T"," ")+" UTC";$("sl").value=1000*(T-A)/(B-A)}
+ frame();requestAnimationFrame(loop)}
+/* interactions */
+function select(a){sel=a;$("info").style.display=a?"block":"none";if(a){$("i0").textContent=a.f||a.r||a.h}}
+cv.onclick=e=>{if(!D)return;const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;let b=null,bd=14*14;
+ for(let i=0;i<D.ac.length;i++)if(vis[i]){const d=(xs[i]-mx)**2+(ys[i]-my)**2;if(d<bd){bd=d;b=D.ac[i]}}select(b)};
+$("pp").onclick=()=>{play=!play;$("pp").textContent=play?"❚❚":"▶"};
+$("sl").oninput=e=>T=A+e.target.value/1000*(B-A);
+$("q").onkeydown=e=>{if(e.key!=="Enter"||!D)return;const v=e.target.value.trim().toUpperCase();if(!v)return;
+ const ts=D.ts,j=Math.min(Math.max(d3.bisectRight(ts,T)-1,0),ts.length-2),gi=j+(T-ts[j])/(ts[j+1]-ts[j]);
+ for(const a of D.ac){if(!(a.f+" "+a.r+" "+a.h).toUpperCase().includes(v))continue;const q=at(a,gi);if(q){select(a);view(q[1],q[0],Math.max(tf.k,30));return}}
+ e.target.setCustomValidity("Aucun vol trouvé");e.target.reportValidity();e.target.setCustomValidity("")};
+/* menu latéral : période, fenêtre horaire, altitude */
+const MO=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+const hm=t=>new Date(t*1e3).toISOString().slice(11,16);
+function win(){A=T0+$("w0").value/1000*(T1-T0);B=T0+$("w1").value/1000*(T1-T0);$("wl").textContent=hm(A)+" – "+hm(B)+" UTC";if(T<A||T>B)T=A}
+$("w0").oninput=e=>{if(+e.target.value>+$("w1").value-10)e.target.value=+$("w1").value-10;win()};
+$("w1").oninput=e=>{if(+e.target.value<+$("w0").value+10)e.target.value=+$("w0").value+10;win()};
+const ALT={"Toutes altitudes":[0,1e6],"Basse (< 10 000 ft)":[0,1e4],"Moyenne (10 000 – 30 000 ft)":[1e4,3e4],"Haute (> 30 000 ft)":[3e4,1e6]};
+$("alt").innerHTML=Object.keys(ALT).map(k=>`<option>${k}</option>`).join("");$("alt").onchange=e=>[alo,ahi]=ALT[e.target.value];
+function pick(m){CUR=m;YEAR=m.slice(0,4);drawPicker();return loadMonth(m)}
+function drawPicker(){const ys=[...new Set(MONTHS.map(m=>m.slice(0,4)))];
+ $("yrs").innerHTML=ys.map(y=>`<button aria-pressed="${y===YEAR}" data-y="${y}">${y}</button>`).join("");
+ $("mos").innerHTML=MO.map((l,i)=>{const m=YEAR+"-"+String(i+1).padStart(2,"0");return`<button data-m="${m}" aria-pressed="${m===CUR}" ${MONTHS.includes(m)?"":"disabled"}>${l}</button>`}).join("")}
+function initPicker(ms){MONTHS=ms;YEAR=ms[0].slice(0,4);
+ $("yrs").onclick=e=>{if(e.target.dataset.y){YEAR=e.target.dataset.y;drawPicker()}};
+ $("mos").onclick=e=>{if(e.target.dataset.m)pick(e.target.dataset.m)};
+ $("cl").onclick=()=>{$("side").classList.add("closed");$("op").classList.add("show")};
+ $("op").onclick=()=>{$("side").classList.remove("closed");$("op").classList.remove("show")};
+ if(innerWidth<700)$("cl").onclick();drawPicker()}
+function showKey(){$("kr").style.display=bm==="carto"?"block":"none"}
+function initMap(){let k="";try{k=localStorage.getItem("carto_key")||""}catch(e){}
+ ckey=k;bm=k?"carto":"off";$("bm").value=bm;$("key").value=k;showKey();
+ $("bm").onchange=e=>{bm=e.target.value;tc.clear();showKey()};
+ $("key").onchange=e=>{ckey=e.target.value.trim();tc.clear();try{localStorage.setItem("carto_key",ckey)}catch(_){}}}
+/* données */
+function setData(d){D={ts:d.ts,ac:d.ac.map(a=>({h:a[0],f:a[1],t:a[2],r:a[3],s:a[4],p:a[5],n:a[5].length/5}))};
+ T0=T=D.ts[0];T1=D.ts[D.ts.length-1];$("w0").value=0;$("w1").value=1000;win();xs=new Float32Array(D.ac.length);ys=new Float32Array(D.ac.length);vis=new Uint8Array(D.ac.length);select(null)}
+async function loadMonth(m){$("count").textContent="Chargement…";setData(await(await fetch(`tracks/${m}.json`)).json())}
+(async()=>{resize();addEventListener("resize",resize);
+ const months=INLINE?["2017-03"]:await(await fetch("tracks/index.json")).json();
+ initPicker(months);initMap();
+  view(...REG["Monde"],0);
+ if(INLINE)setData(INLINE);else await pick(months[0]);
+ requestAnimationFrame(loop)})();
+</script>
+</body></html>
