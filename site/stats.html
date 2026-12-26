@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Ciel ouvert – analyses</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--sea:#0b1726;--panel:#13233a;--ink:#e6eef7;--mute:#8aa0b8;--line:#25405c;--hot:#ffd166;--cool:#2ec4b6}
+*{box-sizing:border-box}
+body{margin:0;background:var(--sea);color:var(--ink);font-family:"Bricolage Grotesque",system-ui,sans-serif;line-height:1.5}
+main{max-width:1100px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:clamp(1.8rem,5vw,2.6rem);line-height:1.05;margin:.2em 0;letter-spacing:-.02em}
+h2{font-size:1.15rem;margin:28px 0 8px}
+a{color:var(--hot)}
+.mute{color:var(--mute);font-size:.92rem;max-width:75ch}
+.ctl{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0 10px}
+label{display:grid;gap:3px;font-size:.8rem;color:var(--mute)}
+select,button,input{font:inherit;font-size:.92rem;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:6px 10px}
+button{cursor:pointer}button:hover{border-color:var(--hot)}
+:is(select,button,input):focus-visible{outline:3px solid var(--cool);outline-offset:2px}
+#chips{display:flex;flex-wrap:wrap;gap:6px;min-height:36px}
+#chips button{display:flex;align-items:center;gap:7px}
+#chips i{width:14px;height:3px;border-radius:2px}
+#plot{position:relative}
+svg{display:block;width:100%;height:auto}
+svg text{fill:var(--mute);font:12px "Bricolage Grotesque",sans-serif}
+svg .end{fill:var(--ink)}
+#tip{position:absolute;top:8px;pointer-events:none;display:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:.85rem;white-space:nowrap;z-index:1}
+#tip div{display:flex;align-items:center;gap:7px}#tip i{width:12px;height:3px}#tip b{margin-left:auto;padding-left:14px;font-variant-numeric:tabular-nums}
+.tw{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.92rem}
+th,td{text-align:right;padding:5px 10px;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+th{color:var(--mute);font-weight:400}th:first-child,td:first-child{text-align:left}
+td button{background:none;border:0;padding:0;text-align:left;text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:3px}
+</style>
+</head>
+<body>
+<main>
+<p><a href="index.html">← Radar</a> · <a href="densite.html">Densité</a></p>
+<h1>Analyses</h1>
+<p class="mute">Nombre moyen d’avions en vol au même instant, le 1er de chaque mois. Il dépend aussi du nombre de récepteurs ADS-B, qui augmente avec les années : pour comparer des dates éloignées, préfère les parts en %.</p>
+<div class="ctl">
+<label>Comparer<select id="mode"><option value="v">des valeurs dans une région</option><option value="r">des régions entre elles</option></select></label>
+<label>Critère<select id="d"></select></label>
+<label id="lr">Région<select id="r"></select></label>
+<label id="lv">Valeur<select id="v"></select></label>
+<label>Mesure<select id="m"><option value="n">Avions en vol</option><option value="p">Part du trafic de la région (%)</option><option value="i">Indice (mois A = 100)</option></select></label>
+<label>Mois A<select id="a"></select></label>
+<label>Mois B<select id="b"></select></label>
+</div>
+<div class="ctl"><label id="ladd">Ajouter à la courbe<select id="add"></select></label><div id="chips"></div></div>
+<div id="plot"><svg id="s" viewBox="0 0 1068 380" role="img" aria-label="Évolution mensuelle, détaillée dans l’export CSV"></svg><div id="tip"></div></div>
+<p id="msg" class="mute" role="status"></p>
+<button id="csv">Exporter la courbe (CSV)</button>
+<h2 id="tt"></h2>
+<p class="mute">Clique une ligne pour l’ajouter à la courbe ou l’enlever. Un seul jour par mois : un écart peut venir du jour de la semaine ou d’un jour férié.</p>
+<div class="tw"><table><thead><tr id="th"></tr></thead><tbody id="tb"></tbody></table></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
+<script src="stats-data.js"></script>
+<script>
+const $=i=>document.getElementById(i);
+if(typeof STATS==="undefined"){$("msg").textContent="Données absentes : lance d’abord « python main.py stats ».";throw Error("stats-data.js absent")}
+const M=STATS.months,H=STATS.hours,D=STATS.data,REG=Object.keys(STATS.regions),ROWS=30;
+const COL=["#3987e5","#d95926","#199e70","#c98500","#d55181","#9085e9"];
+const DIM={total:"Total",compagnie:"Compagnie",type:"Type d’appareil",altitude:"Altitude",heure:"Heure (UTC)"};
+const NAMES={AFR:"Air France",DLH:"Lufthansa",BAW:"British Airways",RYR:"Ryanair",EZY:"easyJet",EJU:"easyJet Europe",WZZ:"Wizz Air",KLM:"KLM",IBE:"Iberia",VLG:"Vueling",THY:"Turkish Airlines",PGT:"Pegasus",SAS:"SAS",AFL:"Aeroflot",UAE:"Emirates",QTR:"Qatar Airways",ETD:"Etihad",SVA:"Saudia",AAL:"American",DAL:"Delta",UAL:"United",SWA:"Southwest",JBU:"JetBlue",ASA:"Alaska",FFT:"Frontier",NKS:"Spirit",SKW:"SkyWest",RPA:"Republic",ENY:"Envoy",JIA:"PSA Airlines",ACA:"Air Canada",WJA:"WestJet",FDX:"FedEx",UPS:"UPS",GTI:"Atlas Air",CLX:"Cargolux",CCA:"Air China",CES:"China Eastern",CSN:"China Southern",CHH:"Hainan",ANA:"ANA",JAL:"Japan Airlines",KAL:"Korean Air",AAR:"Asiana",CPA:"Cathay Pacific",SIA:"Singapore Airlines",IGO:"IndiGo",AIC:"Air India",AUI:"Ukraine International",LOT:"LOT",TAP:"TAP",AUA:"Austrian",SWR:"Swiss",EIN:"Aer Lingus",VIR:"Virgin Atlantic",TRA:"Transavia",TVF:"Transavia France",EJA:"NetJets",NJE:"NetJets Europe",QFA:"Qantas",ANZ:"Air New Zealand",TAM:"LATAM Brasil",GLO:"Gol",AZU:"Azul",AVA:"Avianca",CMP:"Copa",ETH:"Ethiopian",MSR:"EgyptAir",RAM:"Royal Air Maroc"};
+const MO=["janv.","févr.","mars","avr.","mai","juin","juil.","août","sept.","oct.","nov.","déc."];
+const mlab=m=>MO[+m.slice(5)-1]+" "+m.slice(0,4);
+const name=v=>st.d==="compagnie"&&NAMES[v]?`${NAMES[v]} (${v})`:v;
+const nf=(x,k)=>x.toLocaleString("fr-FR",{maximumFractionDigits:k});
+const fmt=x=>x==null?"—":nf(x,x<10?2:x<100?1:0)+(st.m==="p"?" %":"");
+/* état : gardé dans l'adresse (#...) ; sel = 6 emplacements, donc une couleur ne change pas quand on enlève une autre courbe */
+const st={mode:"v",d:"compagnie",r:"Europe",v:"",m:"n",a:M.includes("2019-04")?"2019-04":M[0],b:M.includes("2020-04")?"2020-04":M[M.length-1],sel:[]};
+const zero=M.map(()=>0),raw=(r,d,v)=>D[r]?.[d]?.[v]||zero,total=r=>raw(r,"total","Tous les avions");
+const row=k=>st.mode==="v"?raw(st.r,st.d,k):raw(k,st.d,st.v),regOf=k=>st.mode==="v"?st.r:k;
+const klab=k=>st.mode==="v"?name(k):k;
+function measure(k){const x=row(k);
+ if(st.m==="p"){const t=total(regOf(k));return x.map((n,i)=>t[i]?100*n/t[i]:null)}
+ if(st.m==="i"){const b=x[M.indexOf(st.a)];return x.map(n=>b?100*n/b:null)}
+ return x}
+const vals=()=>{const seen=new Set();for(const r of st.mode==="v"?[st.r]:REG)for(const v in D[r][st.d]||{})seen.add(v);
+ const w=v=>d3.sum(st.mode==="v"?[st.r]:["Monde"],r=>d3.sum(raw(r,st.d,v)));
+ return st.d==="heure"?[...seen].sort():[...seen].sort((a,b)=>w(b)-w(a))};
+const cands=()=>st.mode==="v"?vals():REG;
+function defaults(){const c=cands().filter(k=>!["Autre / privé","Inconnu","Monde"].includes(k));
+ st.sel=(st.mode==="r"?["Europe","Amérique du Nord","Asie de l’Est"].filter(k=>c.includes(k)):st.d==="heure"?["00 h","06 h","12 h","18 h"]:c.slice(0,st.d==="total"?1:4))}
+function clean(){if(!DIM[st.d])st.d="compagnie";if(!REG.includes(st.r))st.r=REG[0];if(!["v","r"].includes(st.mode))st.mode="v";
+ if(!["n","p","i"].includes(st.m)||(st.d==="heure"||st.d==="total")&&st.m==="p")st.m="n";
+ if(!M.includes(st.a))st.a=M[0];if(!M.includes(st.b))st.b=M[M.length-1];
+ if(st.mode==="r"&&!vals().includes(st.v))st.v=vals()[0];
+ const c=cands();st.sel=st.sel.slice(0,COL.length).map(k=>c.includes(k)?k:null);if(!st.sel.some(Boolean))defaults()}
+function toggle(k){const i=st.sel.indexOf(k);
+ if(i>=0){if(st.sel.filter(Boolean).length>1)st.sel[i]=null}
+ else{let j=0;while(st.sel[j])j++;if(j>=COL.length){$("msg").textContent="6 courbes au maximum : enlèves-en une d’abord.";return}st.sel[j]=k}
+ render()}
+const series=()=>st.sel.map((k,i)=>k&&{k,c:COL[i],y:measure(k)}).filter(Boolean);
+function opts(id,list,cur,lab=x=>x){d3.select("#"+id).selectAll("option").data(list).join("option").attr("value",x=>x).text(lab).property("selected",x=>x===cur)}
+function render(){clean();
+ $("mode").value=st.mode;opts("d",Object.keys(DIM),st.d,k=>DIM[k]);opts("r",REG,st.r);opts("a",M,st.a,mlab);opts("b",M,st.b,mlab);
+ if(st.mode==="r")opts("v",vals(),st.v,name);$("lr").style.display=st.mode==="v"?"":"none";$("lv").style.display=st.mode==="r"&&st.d!=="total"?"":"none";
+ $("m").value=st.m;$("m").options[1].disabled=st.d==="heure"||st.d==="total";
+ opts("add",["",...cands().filter(k=>!st.sel.includes(k))],"",k=>k?klab(k):"Choisir…");$("ladd").style.display=cands().length>1?"":"none";
+ const S=series();
+ d3.select("#chips").selectAll("button").data(S).join("button").html("").attr("title","Enlever").on("click",(e,s)=>toggle(s.k)).each(function(s){d3.select(this).append("i").style("background",s.c);d3.select(this).append("span").text(klab(s.k)+(S.length>1?" ×":""))});
+ const no=S.filter(s=>s.y.every(v=>v==null)).map(s=>klab(s.k));
+ $("msg").textContent=no.length?`Pas d’indice pour ${no.join(", ")} : aucun avion en ${mlab(st.a)}.`:"";
+ chart(S);table();
+ history.replaceState(null,"","#"+new URLSearchParams({...st,sel:st.sel.map(k=>k||"").join("|")}))}
+const W=1068,HT=380,L=52,R=190,TOP=14,BOT=350;
+function chart(S){const s=d3.select("#s");s.selectAll("*").remove();
+ const x=d3.scalePoint(M,[L,W-R]),y=d3.scaleLinear([0,d3.max(S,s=>d3.max(s.y))||1],[BOT,TOP]).nice(5);
+ s.append("g").selectAll("g").data(y.ticks(5)).join("g").attr("transform",v=>`translate(0,${y(v)})`).each(function(v){const g=d3.select(this);
+  g.append("line").attr("x1",L).attr("x2",W-R).attr("stroke","var(--line)").attr("stroke-width",v?.6:1.2);
+  g.append("text").attr("x",L-8).attr("dy",4).attr("text-anchor","end").text(nf(v,2)+(st.m==="p"?" %":""))});
+ s.append("g").selectAll("text").data(M.length>24?M.filter(m=>m.endsWith("-01")):M.filter((_,i)=>i%3===0)).join("text").attr("x",m=>x(m)).attr("y",BOT+20).attr("text-anchor","middle").text(m=>M.length>24?m.slice(0,4):mlab(m));
+ for(const[m,t]of st.a===st.b?[[st.a,"A"]]:[[st.a,"A"],[st.b,"B"]]){s.append("line").attr("x1",x(m)).attr("x2",x(m)).attr("y1",TOP).attr("y2",BOT).attr("stroke","var(--mute)").attr("stroke-dasharray","3 4");s.append("text").attr("x",x(m)).attr("y",TOP-3).attr("text-anchor","middle").text(t)}
+ const line=d3.line().defined(v=>v!=null).x((_,i)=>x(M[i])).y(v=>y(v));
+ for(const q of S)s.append("path").attr("d",line(q.y)).attr("fill","none").attr("stroke",q.c).attr("stroke-width",2).attr("stroke-linejoin","round");
+ const e=S.filter(q=>q.y[M.length-1]!=null).map(q=>({q,y:y(q.y[M.length-1])})).sort((a,b)=>a.y-b.y);
+ e.forEach((o,i)=>o.p=i?Math.max(o.y,e[i-1].p+15):o.y);
+ for(let i=e.length-1,mx=BOT;i>=0;i--){e[i].p=Math.min(e[i].p,mx);mx=e[i].p-15}
+ for(const o of e){const g=s.append("g");g.append("path").attr("d",`M${W-R+3},${o.y}L${W-R+14},${o.p}`).attr("stroke",o.q.c).attr("stroke-width",1.5);
+  const t=klab(o.q.k);g.append("text").attr("class","end").attr("x",W-R+18).attr("y",o.p+4).text(t.length>27?t.slice(0,26)+"…":t)}
+ const cur=s.append("g").style("display","none"),ln=cur.append("line").attr("y1",TOP).attr("y2",BOT).attr("stroke","var(--ink)").attr("stroke-width",.8);
+ const dots=cur.selectAll("circle").data(S).join("circle").attr("r",4.5).attr("fill",q=>q.c).attr("stroke","var(--sea)").attr("stroke-width",2),tip=$("tip");
+ const hide=()=>{cur.style("display","none");tip.style.display="none"};
+ s.on("pointerleave",hide).on("pointermove",ev=>{const px=d3.pointer(ev,s.node())[0];if(px<L-10||px>W-R+10)return hide();
+  const i=Math.max(0,Math.min(M.length-1,Math.round((px-L)/(x.step()||1))));
+  cur.style("display",null);ln.attr("x1",x(M[i])).attr("x2",x(M[i]));dots.attr("cx",x(M[i])).attr("cy",q=>y(q.y[i]??0)).style("display",q=>q.y[i]==null?"none":null);
+  const t=d3.select(tip).html("");t.append("strong").text(mlab(M[i])+(H[i]<24?` · incomplet (${H[i]} h sur 24)`:""));
+  for(const q of [...S].sort((a,b)=>(b.y[i]??-1)-(a.y[i]??-1))){const d=t.append("div");d.append("i").style("background",q.c);d.append("span").text(klab(q.k));d.append("b").text(fmt(q.y[i]))}
+  tip.style.display="block";const w=$("plot").clientWidth,p=x(M[i])/W*w;tip.style.left=(p>w/2?p-tip.offsetWidth-12:p+12)+"px"})}
+function table(){const ia=M.indexOf(st.a),ib=M.indexOf(st.b),share=st.d!=="heure"&&st.d!=="total";
+ const warn=i=>H[i]<24?` (${H[i]} h sur 24)`:"";
+ $("tt").textContent=`${mlab(st.a)}${warn(ia)} → ${mlab(st.b)}${warn(ib)} · ${st.mode==="v"?st.r:st.d==="total"?"par région":name(st.v)}`;
+ d3.select("#th").selectAll("th").data([st.mode==="v"?DIM[st.d]:"Région","Avions A","Avions B","Évolution",...(share?["Part A","Part B"]:[])]).join("th").attr("scope","col").text(d=>d);
+ let rs=cands().map(k=>{const v=row(k),t=total(regOf(k));return{k,a:v[ia],b:v[ib],pa:t[ia]?100*v[ia]/t[ia]:null,pb:t[ib]?100*v[ib]/t[ib]:null}});
+ if(st.d!=="heure")rs=rs.sort((p,q)=>Math.max(q.a,q.b)-Math.max(p.a,p.b)).slice(0,ROWS);
+ const n1=x=>nf(x,x<10?2:0),pc=x=>x==null?"—":nf(x,1)+" %";
+ const tr=d3.select("#tb").selectAll("tr").data(rs).join("tr").html("");
+ tr.append("td").append("button").attr("aria-pressed",d=>st.sel.includes(d.k)).text(d=>klab(d.k)).on("click",(e,d)=>toggle(d.k));
+ tr.append("td").text(d=>n1(d.a));tr.append("td").text(d=>n1(d.b));
+ tr.append("td").text(d=>d.a<1?"—":(d.b>=d.a?"+":"−")+nf(Math.abs(100*(d.b/d.a-1)),0)+" %").attr("title",d=>d.a<1?"Moins d’un avion en moyenne au mois A : pourcentage non significatif":null);
+ if(share){tr.append("td").text(d=>pc(d.pa));tr.append("td").text(d=>pc(d.pb))}}
+for(const k of["mode","d","r","v","m","a","b"])$(k).onchange=e=>{st[k]=e.target.value;if(k==="mode"||k==="d")st.sel=[];render()};
+$("add").onchange=e=>{if(e.target.value)toggle(e.target.value)};
+$("csv").onclick=()=>{const S=series(),q=t=>`"${String(t).replace(/"/g,'""')}"`;
+ const t=[["mois","heures_couvertes",...S.map(s=>q(klab(s.k)))].join(","),...M.map((m,i)=>[m,H[i],...S.map(s=>s.y[i]==null?"":+s.y[i].toFixed(3))].join(","))].join("\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+t],{type:"text/csv"}));a.download=`ciel-ouvert_${st.d}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+function fromHash(){const p=new URLSearchParams(location.hash.slice(1));for(const k of["mode","d","r","v","m","a","b"])if(p.has(k))st[k]=p.get(k);if(p.has("sel"))st.sel=p.get("sel").split("|")}
+addEventListener("hashchange",()=>{fromHash();render()});
+fromHash();render();
+</script>
+</body></html>

@@ -4,6 +4,7 @@
   python main.py scrape --years 2022 --months 2 --from 12:00 --to 13:00 --step 10   # fenêtre dense pour le radar
   python main.py grid                                                  # grilles de densité -> site/data.js
   python main.py tracks [--stride 1] [--only 2022-02,2022-03]          # trajectoires -> site/tracks/
+  python main.py stats                                                 # statistiques -> data/stats.csv et page Analyses
   python main.py serve                                                 # http://localhost:8000
 """
 import argparse, os, webbrowser
@@ -37,6 +38,7 @@ if __name__ == "__main__":
     g = sub.add_parser("grid"); g.add_argument("--workers", type=int, default=cpu); g.add_argument("--only", default=""); g.add_argument("--root", default=None, help="dossier readsb (défaut data/readsb)")
     t = sub.add_parser("tracks"); t.add_argument("--workers", type=int, default=cpu)
     t.add_argument("--stride", type=int, default=1, help="garde 1 snapshot sur N"); t.add_argument("--only", default=""); t.add_argument("--root", default=None)
+    st = sub.add_parser("stats"); st.add_argument("--workers", type=int, default=cpu); st.add_argument("--root", default=None)
     v = sub.add_parser("serve"); v.add_argument("--port", type=int, default=8000)
     v.add_argument("--host", default="127.0.0.1", help="0.0.0.0 pour ouvrir le site au réseau local")
     a = ap.parse_args()
@@ -50,6 +52,8 @@ if __name__ == "__main__":
         from modules import extract; extract.run(root=a.root or extract.DATA, workers=a.workers, only=only)
     elif a.cmd == "tracks":
         from modules import extract_tracks; extract_tracks.run(root=a.root or extract_tracks.DATA, workers=a.workers, stride=a.stride, only=only)
+    elif a.cmd == "stats":
+        from modules import stats; stats.run(root=a.root or stats.DATA, workers=a.workers)
     elif a.cmd == "serve":
         from modules.common import SITE
         srv = ThreadingHTTPServer((a.host, a.port), partial(SimpleHTTPRequestHandler, directory=str(SITE)))
