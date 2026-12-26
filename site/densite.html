@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Ciel ouvert – densité mensuelle</title>
-<meta name="claude:search" content="Carte interactive du trafic aérien mondial construite à partir des snapshots ADS-B Exchange. On choisit un mois avec le curseur et on voit la densité d’avions en vol sur une carte du monde, avec une courbe du nombre d’avions détectés. Prototype basé sur 2017, style carte de navigation nocturne.">
+<meta name="claude:search" content="Carte interactive du trafic aérien mondial construite à partir des snapshots ADS-B Exchange. On choisit un mois avec le curseur et on voit la densité d’avions en vol sur une carte du monde, avec une courbe du nombre d’avions détectés. Données de 2016 à 2026, style carte de navigation nocturne.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
@@ -42,7 +42,7 @@ svg text{fill:var(--mute);font:12px "Bricolage Grotesque",sans-serif}
 <div class="ctl"><button id="play" aria-label="Lecture">▶ Lecture</button>
 <input id="t" type="range" min="0" value="0" aria-label="Mois"></div>
 <div class="row"><svg id="s" viewBox="0 0 700 200" role="img" aria-label="Avions en vol par mois"></svg>
-<p class="note"><b>Prototype 2017.</b> Chaque mois est résumé par les 60 premières minutes du 1er jour. La courbe compte les avions captés, qui dépendent aussi du nombre de récepteurs bénévoles : compare toujours une région à elle-même avant d’interpréter.</p></div>
+<p class="note"><b>Lecture.</b> Chaque mois est résumé par la journée du 1er (UTC). Les journées incomplètes sont signalées sur la carte : leur moyenne est moins comparable. La courbe compte les avions captés, qui dépendent aussi du nombre de récepteurs bénévoles : compare toujours une région à elle-même avant d’interpréter.</p></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/d3@7.9.0/dist/d3.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
@@ -62,14 +62,15 @@ function draw(i){const k=keys[i],M=DATA.months[k];
  const a=proj([-180,90]),b=proj([-180+C,90-C]),w=b[0]-a[0]+.5,h=b[1]-a[1]+.5;
  for(const[la,lo,n]of M.cells){const p=proj([-180+lo*C,-90+(la+1)*C]);g.fillStyle=col(n);g.globalAlpha=.85;g.fillRect(p[0],p[1],w,h)}
  g.globalAlpha=1;
- document.getElementById("badge").innerHTML=label(k)+"<small>"+M.n.toLocaleString("fr-FR")+" avions en vol en moyenne</small>";
+ document.getElementById("badge").innerHTML=label(k)+"<small>"+M.n.toLocaleString("fr-FR")+" avions en vol en moyenne"+(M.hours<24?" · journée incomplète ("+M.hours+" h sur 24)":"")+"</small>";
  chart(i)}
 function chart(i){const s=d3.select("#s");s.selectAll("*").remove();
  const x=d3.scalePoint(keys,[40,680]),y=d3.scaleLinear([0,d3.max(keys,k=>DATA.months[k].n)],[170,15]);
  s.append("g").attr("transform","translate(40,0)").call(d3.axisLeft(y).ticks(4)).attr("transform","translate(40,0)").select(".domain").remove();
  s.append("path").datum(keys).attr("d",d3.line().x(k=>x(k)).y(k=>y(DATA.months[k].n))).attr("fill","none").attr("stroke",css("--cool")).attr("stroke-width",2);
  s.append("circle").attr("cx",x(keys[i])).attr("cy",y(DATA.months[keys[i]].n)).attr("r",5).attr("fill",css("--hot"));
- s.selectAll(".l").data(keys.filter((_,j)=>j%3==0)).join("text").attr("x",k=>x(k)).attr("y",192).attr("text-anchor","middle").text(label)}
+ const long=keys.length>24;
+ s.selectAll(".l").data(keys.filter((k,j)=>long?k.endsWith("-01"):j%3==0)).join("text").attr("x",k=>x(k)).attr("y",192).attr("text-anchor","middle").text(k=>long?k.slice(0,4):label(k))}
 const t=document.getElementById("t");t.max=keys.length-1;t.oninput=()=>draw(+t.value);
 let timer=null;document.getElementById("play").onclick=function(){
  if(timer){clearInterval(timer);timer=null;this.textContent="▶ Lecture";return}

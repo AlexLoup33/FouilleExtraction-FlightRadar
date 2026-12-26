@@ -1,6 +1,6 @@
 # Ciel ouvert – FEV (Fouille, Extraction, Visualisation)
 
-Trafic aérien mondial 2017-2026 à partir des snapshots ADS-B Exchange (`readsb-hist`, 1er de chaque mois).
+Trafic aérien mondial 2016-2026 à partir des snapshots ADS-B Exchange (`readsb-hist`, 1er de chaque mois).
 
 ## Installation
 ```bash
@@ -32,7 +32,7 @@ Le menu « Fond de carte » du radar propose :
 L'attribution du fournisseur s'affiche en bas à droite quand un fond en ligne est actif.
 
 ## Positions périmées (avions « figés »)
-readsb conserve la **dernière position connue** d'un avion même si elle date de plusieurs minutes (`seen_pos` jusqu'à ~2000 s observé en 2017 ; ~17 % des relevés en vol avaient `seen_pos` > 10 s). `modules/common.py::in_air` écarte maintenant tout relevé avec `seen_pos` > `MAX_SEEN_POS` (15 s), et `extract_tracks.py` supprime les trajectoires quasi immobiles (< ~3 km sur toute la fenêtre). **Après modification, relance `python main.py grid` et `python main.py tracks`** pour régénérer les données.
+readsb conserve la **dernière position connue** d'un avion même si elle date de plusieurs minutes (`seen_pos` jusqu'à ~2000 s observé en 2017 ; ~17 % des relevés en vol avaient `seen_pos` > 10 s). `modules/common.py::in_air` écarte maintenant tout relevé avec `seen_pos` > `MAX_SEEN_POS` (15 s), et `extract_tracks.py` supprime les trajectoires quasi immobiles (< ~3 km sur toute la fenêtre). Une trajectoire est coupée quand l'indicatif change, après un trou de plus de 30 min (`MAX_GAP`) ou sur un saut impossible (> 1000 kt). **Après modification, relance `python main.py grid` et `python main.py tracks`** pour régénérer les données.
 
 ## Pièges pour l'interprétation
 - Le nombre d'avions captés dépend du **nombre de récepteurs bénévoles** (très variable dans le temps et selon la région) : compare une même zone avant/après un événement, jamais les totaux mondiaux.
@@ -49,4 +49,4 @@ modules/common.py        # lecture, filtres
 site/                    # index.html (radar), densite.html, données générées
 data/readsb/             # snapshots bruts (ignorés par git)
 ```
-Exemples fournis : `site/data.js` et `site/tracks/` sont générés à partir de tes 10 premiers mois de 2017.
+Exemples fournis : `site/data.js` et `site/tracks/` sont générés à partir des snapshots de 2016-07 à 2026-12. `site/tracks/` (plusieurs Go) est ignoré par git : régénère-le avec `python main.py tracks`. `python main.py grid --only 2022-02` met à jour ce seul mois dans `data.js`.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Ciel ouvert – radar</title>
-<meta name="claude:search" content="Radar aérien interactif façon FlightRadar : carte du monde que l’on zoome et déplace librement, avec des avions animés à partir de snapshots ADS-B Exchange de 2017. On clique un avion pour voir son indicatif, son type, son altitude et sa trajectoire, on cherche un vol, on change de mois et de vitesse. Style carte de navigation nocturne.">
+<meta name="claude:search" content="Radar aérien interactif façon FlightRadar : carte du monde que l’on zoome et déplace librement, avec des avions animés à partir de snapshots ADS-B Exchange de 2016 à 2026. On clique un avion pour voir son indicatif, son type, son altitude et sa trajectoire, on cherche un vol, on change de mois et de vitesse. Style carte de navigation nocturne.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
@@ -78,7 +78,7 @@ const bmUrl=()=>bm==="carto"?(ckey?BM.carto+encodeURIComponent(ckey):null):bm===
 const INLINE=null;
 const $=i=>document.getElementById(i),cv=$("c"),g=cv.getContext("2d"),css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const world=topojson.feature(WORLD,WORLD.objects.countries),borders=topojson.mesh(WORLD,WORLD.objects.countries,(a,b)=>a!==b);
-let W,H,dpr,tf=d3.zoomIdentity,D=null,T=0,T0=0,T1=1,A=0,B=1,alo=0,ahi=1e6,play=true,sel=null,xs,ys,vis,MONTHS=[],YEAR=null,CUR=null;
+let W,H,dpr,tf=d3.zoomIdentity,D=null,T=0,T0=0,T1=1,A=0,B=1,alo=0,ahi=1e6,play=true,sel=null,xs,ys,vis,MONTHS=[],YEAR=null,CUR=null,SHOWN=null,MSG="",REQ=null;
 const mercY=la=>(1-Math.log(Math.tan(Math.PI/4+la*Math.PI/360))/Math.PI)/2;
 const zoom=d3.zoom().scaleExtent([1,6000]).on("zoom",e=>tf=e.transform);
 function resize(){W=cv.clientWidth;H=cv.clientHeight;dpr=devicePixelRatio||1;cv.width=W*dpr;cv.height=H*dpr}
@@ -115,12 +115,12 @@ function frame(){drawMap();if(!D)return;
   if(sc){const c=Math.cos(q[3]*Math.PI/180)*sc*dpr,n=Math.sin(q[3]*Math.PI/180)*sc*dpr;g.setTransform(c,n,-n,c,x*dpr,y*dpr);g.fill(PLANE)}
   else{g.setTransform(dpr,0,0,dpr,0,0);g.fillRect(x-1,y-1,2.2,2.2)}}
  g.setTransform(dpr,0,0,dpr,0,0);
- if(sel){const q=at(sel,gi);g.beginPath();for(let o=0;o<sel.n;o++){const p=sel.p,lo=p[o*5+1];const x=tf.x+s*((lo+180)/360),y=tf.y+s*mercY(p[o*5]);o?g.lineTo(x,y):g.moveTo(x,y)}
+ if(sel){const q=at(sel,gi);g.beginPath();for(let o=0;o<sel.n;o++){const p=sel.p,lo=p[o*5+1],cut=!o||Math.abs(lo-p[o*5-4])>180;const x=tf.x+s*((lo+180)/360),y=tf.y+s*mercY(p[o*5]);cut?g.moveTo(x,y):g.lineTo(x,y)}
   g.strokeStyle=css("--hot");g.globalAlpha=.7;g.lineWidth=1.5;g.stroke();g.globalAlpha=1;
   if(q){const x=tf.x+s*((q[1]+180)/360),y=tf.y+s*mercY(q[0]),c=Math.cos(q[3]*Math.PI/180)*1.6*dpr,n=Math.sin(q[3]*Math.PI/180)*1.6*dpr;
    g.fillStyle=css("--hot");g.setTransform(c,n,-n,c,x*dpr,y*dpr);g.fill(PLANE);g.setTransform(dpr,0,0,dpr,0,0);
    $("i1").innerHTML=`<dt>Altitude</dt><dd>${Math.round(q[2]).toLocaleString("fr-FR")} ft</dd><dt>Vitesse</dt><dd>${Math.round(q[4])} kt</dd><dt>Cap</dt><dd>${Math.round(q[3])}°</dd><dt>Type</dt><dd>${sel.t||"—"}</dd><dt>Immat.</dt><dd>${sel.r||"—"}</dd><dt>Hex</dt><dd>${sel.h}</dd>`}}
- $("count").textContent=nv.toLocaleString("fr-FR")+" avions à l’écran · zoom ×"+tf.k.toFixed(1)+(bmUrl()?" · "+ATTR[bm]:"")}
+ $("count").textContent=MSG||nv.toLocaleString("fr-FR")+" avions à l’écran · zoom ×"+tf.k.toFixed(1)+(bmUrl()?" · "+ATTR[bm]:"")}
 let last=performance.now();
 function loop(now){const dt=(now-last)/1e3;last=now;
  if(D&&play){T+=dt*+$("sp").value;if(T>B)T=A}
@@ -162,7 +162,10 @@ function initMap(){let k="";try{k=localStorage.getItem("carto_key")||""}catch(e)
 /* données */
 function setData(d){D={ts:d.ts,ac:d.ac.map(a=>({h:a[0],f:a[1],t:a[2],r:a[3],s:a[4],p:a[5],n:a[5].length/5}))};
  T0=T=D.ts[0];T1=D.ts[D.ts.length-1];$("w0").value=0;$("w1").value=1000;win();xs=new Float32Array(D.ac.length);ys=new Float32Array(D.ac.length);vis=new Uint8Array(D.ac.length);select(null)}
-async function loadMonth(m){$("count").textContent="Chargement…";setData(await(await fetch(`tracks/${m}.json`)).json())}
+async function loadMonth(m){REQ?.abort();const rq=REQ=new AbortController();$("count").textContent=MSG="Chargement…";
+ try{const r=await fetch(`tracks/${m}.json`,{signal:rq.signal});if(!r.ok)throw Error("HTTP "+r.status);const d=await r.json();
+  if(rq!==REQ)return;setData(d);SHOWN=m;MSG=""}
+ catch(e){if(rq!==REQ)return;$("count").textContent=MSG=`Échec du chargement de ${m} (${e.message})`;CUR=SHOWN;drawPicker()}}
 (async()=>{resize();addEventListener("resize",resize);
  const months=INLINE?["2017-03"]:await(await fetch("tracks/index.json")).json();
  initPicker(months);initMap();

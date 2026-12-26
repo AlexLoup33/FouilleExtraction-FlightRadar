@@ -39,9 +39,10 @@ def run(root=DATA, out=SITE / "data.js", workers=None, day=1, only=None):
             if n is not None:
                 agg[key]["n"].append(n)
                 agg[key]["cells"].update(cells)
+    hours = {k: len({f.name[:2] for f in fs}) for k, fs in files.items()}   # heures UTC couvertes (24 = journée complète)
     for key in sorted(agg):
         k = len(agg[key]["n"])
-        months[key] = {"n": round(sum(agg[key]["n"]) / k), "snaps": k,
+        months[key] = {"n": round(sum(agg[key]["n"]) / k), "snaps": k, "hours": hours[key],
                        "cells": [[i, j, round(c / k, 2)] for (i, j), c in agg[key]["cells"].items()]}
     months = dict(sorted(months.items()))
     Path(out).write_text("const DATA=" + json.dumps({"cell": CELL, "months": months}, separators=(",", ":")) + ";")
